@@ -1,6 +1,11 @@
 const BASIS = import.meta.env.DEV
   ? "/api"
-  : (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
+  : (
+      import.meta.env.VITE_BACKEND_URL ||
+      import.meta.env.VITE_API_BASE_URL ||
+      import.meta.env.VITE_API_URL ||
+      "/api"
+    ).replace(/\/+$/, "");
 
 const JALUR = {
   lokasi: "/lokasi",
@@ -24,6 +29,14 @@ export function hapusToken() {
   localStorage.removeItem("token");
   localStorage.removeItem("pengguna");
   localStorage.removeItem("peran");
+}
+
+export function ambilPengguna() {
+  return localStorage.getItem("pengguna") || "";
+}
+
+export function simpanPengguna(email) {
+  if (email) localStorage.setItem("pengguna", String(email));
 }
 
 export function ambilPeran() {
@@ -57,23 +70,53 @@ export class SesiHabisError extends Error {
 async function minta(path, options = {}) {
   const { headers, ...rest } = options;
   const token = ambilToken();
-  const respons = await fetch(`${BASIS}${path}`, {
-    ...rest,
-    headers: {
-      Accept: "application/json",
-      ...(rest.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+
+  const pembatal = new AbortController();
+  const batasWaktu = setTimeout(() => pembatal.abort(), 20000);
+
+  let respons;
+  try {
+    respons = await fetch(`${BASIS}${path}`, {
+      ...rest,
+      signal: pembatal.signal,
+      headers: {
+        Accept: "application/json",
+        ...(rest.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(
+        "Server backend tidak merespons (timeout 20 detik). Pastikan server berjalan dan dapat diakses dari jaringan ini.",
+      );
+    }
+    throw new Error(
+      "Tidak dapat terhubung ke server backend. Pastikan server berjalan dan dapat diakses dari jaringan ini.",
+    );
+  } finally {
+    clearTimeout(batasWaktu);
+  }
 
   if (!respons.ok) {
     let pesan = `HTTP ${respons.status}`;
     try {
       const isi = await respons.json();
-      pesan = isi?.pesan || isi?.message || isi?.error || pesan;
+      const kandidat = isi?.pesan ?? isi?.message ?? isi?.error;
+      if (typeof kandidat === "string" && kandidat.trim()) {
+        pesan = kandidat;
+      } else if (isi?.errors && typeof isi.errors === "object") {
+        const pertama = Object.values(isi.errors).flat().find((v) => typeof v === "string");
+        if (pertama) pesan = pertama;
+      } else if (respons.status >= 500) {
+        pesan = `Terjadi kesalahan pada server backend (HTTP ${respons.status}). Periksa log backend.`;
+      }
     } catch {
-      pesan = `HTTP ${respons.status}`;
+      pesan =
+        respons.status >= 500
+          ? `Terjadi kesalahan pada server backend (HTTP ${respons.status}). Periksa log backend.`
+          : `HTTP ${respons.status}`;
     }
     if (
       (respons.status === 401 || respons.status === 403) &&
@@ -108,6 +151,7 @@ export async function login(email, password) {
 
   simpanToken(token);
   const pengguna = penggunaDari(isi);
+  simpanPengguna(pengguna.email || email);
   simpanPeran(pengguna.role);
   return { token, data: isi, pengguna };
 }
@@ -123,6 +167,7 @@ export async function register(data) {
     simpanToken(token);
   }
   const pengguna = penggunaDari(isi);
+  simpanPengguna(pengguna.email || data.email);
   simpanPeran(pengguna.role);
   return { token, data: isi, pengguna };
 }
@@ -177,10 +222,10 @@ export async function tambahLokasi(data) {
   return idDari(isi);
 }
 
-export function ubahMaksWatt(id, maks_watt) {
+export function ubahBatasDaya(id, { min_watt, maks_watt }) {
   return minta(`${JALUR.meteran}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify({ maks_watt }),
+    body: JSON.stringify({ min_watt, maks_watt }),
   });
 }
 
@@ -199,7 +244,15 @@ export function hapusRuang(id) {
   return minta(`${JALUR.ruang}/${id}`, { method: "DELETE" });
 }
 
-export async function tambahPerangkat({ id_ruang, nama_perangkat, jumlah, uom, daya }) {
+export async function tambahPerangkat({
+  id_ruang,
+  nama_perangkat,
+  jumlah,
+  uom,
+  daya,
+  daya_min,
+  daya_max,
+}) {
   return minta(JALUR.perangkat, {
     method: "POST",
     body: JSON.stringify({
@@ -208,6 +261,10 @@ export async function tambahPerangkat({ id_ruang, nama_perangkat, jumlah, uom, d
       jumlah,
       uom,
       daya,
+      daya_min,
+      daya_max,
+      total_min: jumlah * daya_min,
+      total_max: jumlah * daya_max,
       total_daya: jumlah * daya,
     }),
   });
@@ -217,7 +274,10 @@ export function hapusPerangkat(id) {
   return minta(`${JALUR.perangkat}/${id}`, { method: "DELETE" });
 }
 
-export async function ubahPerangkat(id, { id_ruang, nama_perangkat, jumlah, uom, daya }) {
+export async function ubahPerangkat(
+  id,
+  { id_ruang, nama_perangkat, jumlah, uom, daya, daya_min, daya_max },
+) {
   return minta(`${JALUR.perangkat}/${id}`, {
     method: "PUT",
     body: JSON.stringify({
@@ -226,6 +286,8 @@ export async function ubahPerangkat(id, { id_ruang, nama_perangkat, jumlah, uom,
       jumlah,
       uom,
       daya,
+      ...(daya_min !== undefined ? { daya_min, total_min: jumlah * daya_min } : {}),
+      ...(daya_max !== undefined ? { daya_max, total_max: jumlah * daya_max } : {}),
       total_daya: jumlah * daya,
     }),
   });

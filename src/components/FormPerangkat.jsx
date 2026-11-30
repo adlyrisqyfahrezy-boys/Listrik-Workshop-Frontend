@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
+import { gagal } from "../lib/notifikasi.js";
 
-const KOSONG = { nama_perangkat: "", jumlah: "1", uom: "unit", daya: "" };
+const KOSONG = {
+  nama_perangkat: "",
+  jumlah: "1",
+  uom: "unit",
+  daya: "",
+};
 
 function nilaiAwalDari(awal) {
   if (!awal) return KOSONG;
@@ -39,7 +45,9 @@ export default function FormPerangkat({
     const jumlah = Number(form.jumlah);
     const daya = Number(form.daya);
     if (!form.nama_perangkat.trim() || !(jumlah > 0) || !(daya > 0)) {
-      setError("Isi nama perangkat, jumlah, dan daya dengan benar.");
+      const pesan = "Isi nama perangkat, jumlah, dan daya dengan benar.";
+      setError(pesan);
+      gagal(pesan);
       return;
     }
     const data = {
@@ -47,14 +55,16 @@ export default function FormPerangkat({
       jumlah,
       uom: form.uom.trim() || "unit",
       daya,
+      ...(awal ? {} : { daya_min: daya, daya_max: daya }),
     };
-    if (onSimpan) await onSimpan(data);
-    else await onTambah(data);
-    if (!awal) setForm(KOSONG);
+    let hasil;
+    if (onSimpan) hasil = await onSimpan(data);
+    else hasil = await onTambah(data);
+    if (!awal && (hasil === undefined || hasil?.ok)) setForm(KOSONG);
   };
 
   return (
-    <form className="form-baris" onSubmit={kirim}>
+    <form className="form-baris form-perangkat" onSubmit={kirim}>
       <input
         name="nama_perangkat"
         placeholder="Nama perangkat"

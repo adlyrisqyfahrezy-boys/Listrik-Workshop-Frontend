@@ -2,18 +2,30 @@ import { useState } from "react";
 import { formatWatt, formatPersen, statusBeban } from "../lib/format.js";
 import ModalUbahBatas from "./ModalUbahBatas.jsx";
 
-// Kartu ringkasan: total beban semua perangkat vs batas meteran (maks_watt).
-export default function RingkasanBeban({ meteran, totalDaya, onUbahMaks }) {
+// Kartu ringkasan: total beban semua perangkat vs batas minimum/maksimum meteran.
+export default function RingkasanBeban({
+  meteran,
+  totalDaya,
+  totalDayaMin,
+  totalDayaMaks,
+  onUbahBatas,
+}) {
+  const min = meteran?.min_watt ?? 0;
   const maks = meteran?.maks_watt ?? 0;
-  const persen = maks > 0 ? (totalDaya / maks) * 100 : 0;
-  const status = statusBeban(persen);
-  const sisa = maks - totalDaya;
+  const bebanMin = totalDayaMin ?? totalDaya;
+  const bebanMaks = totalDayaMaks ?? totalDaya;
+  const persen = maks > 0 ? (bebanMaks / maks) * 100 : 0;
+  const status =
+    min > 0 && bebanMaks < min
+      ? { kelas: "waspada", teks: "Di bawah batas minimal" }
+      : statusBeban(persen);
+  const sisa = maks - bebanMaks;
   const [tampilUbah, setTampilUbah] = useState(false);
 
   const ubah = () => setTampilUbah(true);
   const batalUbah = () => setTampilUbah(false);
-  const simpanUbah = (nilai) => {
-    onUbahMaks(nilai);
+  const simpanUbah = (batas) => {
+    onUbahBatas(batas);
     setTampilUbah(false);
   };
 
@@ -40,12 +52,12 @@ export default function RingkasanBeban({ meteran, totalDaya, onUbahMaks }) {
 
         <div className="statistik">
           <div>
-            <span className="label">Total beban terpasang</span>
-            <strong>{formatWatt(totalDaya)}</strong>
+            <span className="label">Total daya (min–maks)</span>
+            <strong>{`${formatWatt(bebanMin)} – ${formatWatt(bebanMaks)}`}</strong>
           </div>
           <div>
-            <span className="label">Batas meteran</span>
-            <strong>{meteran ? formatWatt(maks) : "-"}</strong>
+            <span className="label">Meteran (min–maks)</span>
+            <strong>{meteran ? `${formatWatt(min)} – ${formatWatt(maks)}` : "-"}</strong>
           </div>
           <div>
             <span className="label">{sisa >= 0 ? "Sisa kapasitas" : "Kelebihan"}</span>
@@ -59,20 +71,27 @@ export default function RingkasanBeban({ meteran, totalDaya, onUbahMaks }) {
           aria-valuenow={Math.round(persen)}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Persentase beban terhadap batas meteran"
+          aria-label="Persentase beban maksimum terhadap batas meteran"
         >
           <div className={`bar-isi ${status.kelas}`} style={{ width: `${Math.min(persen, 100)}%` }} />
+          {min > 0 && maks > 0 && (
+            <span
+              className="bar-min"
+              style={{ left: `${Math.min((min / maks) * 100, 100)}%` }}
+              aria-hidden="true"
+            />
+          )}
         </div>
         <p className={`status ${status.kelas}`}>
-          {formatPersen(persen)} dari batas · {status.teks}
+          Maks {formatPersen(persen)} dari batas maksimum · {status.teks}
         </p>
         <p className="kecil">
-          Total beban adalah jumlah seluruh daya perangkat yang terdaftar (jika semua menyala bersamaan).
+          Total minimum/maksimum dihitung dari daya minimum/maksimum tiap perangkat (jika semua menyala bersamaan).
         </p>
       </div>
 
       {tampilUbah && (
-        <ModalUbahBatas nilaiAwal={maks} onSimpan={simpanUbah} onBatal={batalUbah} />
+        <ModalUbahBatas minAwal={min} maksAwal={maks} onSimpan={simpanUbah} onBatal={batalUbah} />
       )}
     </>
   );

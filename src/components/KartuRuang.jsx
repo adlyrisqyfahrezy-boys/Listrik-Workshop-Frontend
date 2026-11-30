@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import FormPerangkat from "./FormPerangkat.jsx";
 import { formatWatt, formatPersen } from "../lib/format.js";
+import { konfirmasi } from "../lib/notifikasi.js";
 
 export default function KartuRuang({
   ruang,
   perangkat,
   totalSemua,
+  totalSemuaMaks,
   onTambahPerangkat,
   onUbahPerangkat,
   onHapusPerangkat,
@@ -16,8 +18,16 @@ export default function KartuRuang({
   const [menyimpan, setMenyimpan] = useState(false);
   const [errorSimpan, setErrorSimpan] = useState("");
 
-  const totalRuang = perangkat.reduce((jml, p) => jml + p.total_daya, 0);
-  const porsi = totalSemua > 0 ? (totalRuang / totalSemua) * 100 : 0;
+  const totalMin = (p) =>
+    Number(p.total_min ?? Number(p.jumlah ?? 1) * Number(p.daya_min ?? p.daya ?? 0)) || 0;
+  const totalMaks = (p) =>
+    Number(p.total_max ?? Number(p.jumlah ?? 1) * Number(p.daya_max ?? p.daya ?? 0)) || 0;
+  const totalRuangMin = perangkat.reduce((jml, p) => jml + totalMin(p), 0);
+  const totalRuangMaks = perangkat.reduce((jml, p) => jml + totalMaks(p), 0);
+  const porsi =
+    (totalSemuaMaks ?? totalSemua) > 0
+      ? (totalRuangMaks / (totalSemuaMaks ?? totalSemua)) * 100
+      : 0;
 
   useEffect(() => {
     if (!sedangUbah) return;
@@ -48,10 +58,22 @@ export default function KartuRuang({
     else setErrorSimpan("Gagal menyimpan perubahan perangkat.");
   };
 
-  const hapusRuang = () => {
-    if (window.confirm(`Hapus ruang "${ruang.nama_ruang}" beserta semua perangkatnya?`)) {
-      onHapusRuang(ruang.id);
-    }
+  const hapusRuang = async () => {
+    const ya = await konfirmasi({
+      judul: `Hapus ruang "${ruang.nama_ruang}"?`,
+      teks: "Seluruh perangkat di ruang ini juga akan ikut terhapus.",
+      labelYa: "Ya, hapus ruang",
+    });
+    if (ya) onHapusRuang(ruang.id);
+  };
+
+  const hapusPerangkat = async (p) => {
+    const ya = await konfirmasi({
+      judul: `Hapus perangkat "${p.nama_perangkat}"?`,
+      teks: `Perangkat dari ruang "${ruang.nama_ruang}" akan dihapus permanen.`,
+      labelYa: "Ya, hapus perangkat",
+    });
+    if (ya) onHapusPerangkat(p.id);
   };
 
   return (
@@ -89,8 +111,9 @@ export default function KartuRuang({
               <tr>
                 <th>Perangkat</th>
                 <th className="angka">Jumlah</th>
-                <th className="angka">Daya/unit</th>
-                <th className="angka">Total daya</th>
+                <th className="angka">Daya/unit (min–maks)</th>
+                <th className="angka">Minimum</th>
+                <th className="angka">Maksimum</th>
                 <th />
               </tr>
             </thead>
@@ -101,8 +124,11 @@ export default function KartuRuang({
                   <td className="angka">
                     {p.jumlah} {p.uom}
                   </td>
-                  <td className="angka">{formatWatt(p.daya)}</td>
-                  <td className="angka">{formatWatt(p.total_daya)}</td>
+                  <td className="angka kecil rentang-daya-teks">
+                    {`${formatWatt(p.daya_min ?? p.daya)} – ${formatWatt(p.daya_max ?? p.daya)}`}
+                  </td>
+                  <td className="angka">{formatWatt(totalMin(p))}</td>
+                  <td className="angka">{formatWatt(totalMaks(p))}</td>
                   <td className="aksi">
                     <div className="aksi-perangkat">
                       <button
@@ -114,7 +140,7 @@ export default function KartuRuang({
                       </button>
                       <button
                         className="link bahaya-teks"
-                        onClick={() => onHapusPerangkat(p.id)}
+                        onClick={() => hapusPerangkat(p)}
                         aria-label={`Hapus ${p.nama_perangkat}`}
                       >
                         Hapus
@@ -126,8 +152,11 @@ export default function KartuRuang({
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={3}>Total ruangan ({formatPersen(porsi)} dari seluruh beban)</td>
-                <td className="angka">{formatWatt(totalRuang)}</td>
+                <td colSpan={3}>
+                  Total ruangan ({formatPersen(porsi)} dari seluruh beban maksimum)
+                </td>
+                <td className="angka">{formatWatt(totalRuangMin)}</td>
+                <td className="angka">{formatWatt(totalRuangMaks)}</td>
                 <td />
               </tr>
             </tfoot>

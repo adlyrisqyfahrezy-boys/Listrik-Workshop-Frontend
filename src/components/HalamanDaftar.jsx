@@ -1,6 +1,7 @@
 import { useState } from "react";
 import IkonMata from "./IkonMata.jsx";
 import * as api from "../lib/api.js";
+import { dialog, sukses } from "../lib/notifikasi.js";
 
 const KOSONG = {
   nama: "",
@@ -64,9 +65,14 @@ export default function HalamanDaftar({ onDaftar, onKeMasuk }) {
       });
 
       if (res.token) {
+        sukses("Pendaftaran berhasil. Anda masuk otomatis.");
         onDaftar(email, res.pengguna);
       } else {
-        alert("Pendaftaran berhasil! Silakan masuk dengan akun baru Anda.");
+        await dialog({
+          judul: "Pendaftaran berhasil",
+          teks: "Silakan masuk dengan akun baru Anda.",
+          ikon: "success",
+        });
         onKeMasuk();
       }
     } catch (err) {
@@ -194,9 +200,6 @@ export default function HalamanDaftar({ onDaftar, onKeMasuk }) {
           <button type="button" className="link" onClick={onKeMasuk}>
             Masuk
           </button>
-        </p>
-        <p className="login-mode">
-          Mode tampilan: pendaftaran belum tersimpan ke backend.
         </p>
       </section>
     </main>

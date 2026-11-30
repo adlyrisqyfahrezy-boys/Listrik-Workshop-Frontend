@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../lib/api.js";
+import { sukses, gagal, konfirmasi } from "../lib/notifikasi.js";
 import { AvatarProfil } from "./HalamanProfil.jsx";
 
 function aktifDari(akun) {
@@ -89,7 +90,9 @@ function FormAkun({ akun, onSimpan, onBatal }) {
           : {}),
       });
     } catch (err) {
-      setError(err.message || "Gagal menyimpan akun.");
+      const pesan = err.message || "Gagal menyimpan akun.";
+      setError(pesan);
+      gagal(pesan);
     } finally {
       setLoading(false);
     }
@@ -287,13 +290,132 @@ function FormAkun({ akun, onSimpan, onBatal }) {
   );
 }
 
+function ModalHapusAkun({ akun, loading, error, onBatal, onHapus }) {
+  const nama = akun?.name ?? akun?.nama ?? akun?.email ?? "Tanpa nama";
+  const email = akun?.email ?? "";
+
+  useEffect(() => {
+    const overflowLama = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const tutup = (e) => {
+      if (e.key === "Escape" && !loading) onBatal();
+    };
+    document.addEventListener("keydown", tutup);
+    return () => {
+      document.body.style.overflow = overflowLama;
+      document.removeEventListener("keydown", tutup);
+    };
+  }, [loading, onBatal]);
+
+  return createPortal(
+    <div
+      className="modal-latar"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !loading) onBatal();
+      }}
+    >
+      <div
+        className="modal-kartu modal-hapus-akun"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="hapus-akun-judul"
+        aria-describedby="hapus-akun-deskripsi"
+      >
+        <div className="modal-akun-header">
+          <span className="ikon-kartu bahaya" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 7h16" />
+              <path d="M10 11v6M14 11v6" />
+              <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+              <path d="M9 7V4h6v3" />
+            </svg>
+          </span>
+          <div>
+            <h2 id="hapus-akun-judul">Hapus akun?</h2>
+            <p className="kecil">Tindakan ini tidak dapat dibatalkan.</p>
+          </div>
+          <button
+            type="button"
+            className="modal-tutup"
+            aria-label="Tutup"
+            onClick={onBatal}
+            disabled={loading}
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="modal-hapus-isi">
+          <div className="modal-hapus-target">
+            <AvatarProfil
+              nama={nama}
+              email={email}
+              foto={akun?.foto ?? akun?.avatar ?? ""}
+            />
+            <div>
+              <strong>{nama || "Tanpa nama"}</strong>
+              <span className="kecil">{email}</span>
+            </div>
+          </div>
+
+          <p id="hapus-akun-deskripsi" className="modal-hapus-teks">
+            Akun <strong>{email || "ini"}</strong> akan dihapus permanen dari
+            daftar pengguna workshop.
+          </p>
+
+          <p className="modal-hapus-peringatan">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3 2 21h20L12 3Z" />
+              <path d="M12 10v5M12 18h.01" />
+            </svg>
+            <span>
+              Riwayat dan akses akun ini tidak dapat dipulihkan setelah dihapus.
+            </span>
+          </p>
+
+          {error && (
+            <p className="login-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="modal-aksi modal-hapus-aksi">
+          <button type="button" className="sekunder" onClick={onBatal} disabled={loading}>
+            Batal
+          </button>
+          <button type="button" className="bahaya" onClick={onHapus} disabled={loading}>
+            {loading ? "Menghapus..." : "Ya, hapus akun"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
   const [daftar, setDaftar] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [pesan, setPesan] = useState("");
   const [prosesId, setProsesId] = useState(null);
   const [formAkun, setFormAkun] = useState(null);
+  const [akunDihapus, setAkunDihapus] = useState(null);
   const sudahMuatRef = useRef(false);
 
   const muat = async () => {
@@ -325,14 +447,13 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
 
   const simpanAkun = async (data) => {
     setError("");
-    setPesan("");
     const id = formAkun ? idDari(formAkun) : null;
     if (id != null) {
       await api.ubahAkun(id, data);
-      setPesan("Akun berhasil diperbarui.");
+      sukses("Akun berhasil diperbarui.");
     } else {
       await api.tambahAkun(data);
-      setPesan("Akun berhasil ditambahkan.");
+      sukses("Akun berhasil ditambahkan.");
     }
     setFormAkun(null);
     await muat();
@@ -343,9 +464,18 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
     const aktif = aktifDari(akun);
     if (id == null || prosesId !== null) return;
 
+    if (aktif) {
+      const ya = await konfirmasi({
+        judul: `Nonaktifkan akun "${akun.email || "ini"}"?`,
+        teks: "Pengguna dengan akun ini tidak akan bisa masuk sampai diaktifkan kembali.",
+        labelYa: "Ya, nonaktifkan",
+        ikon: "question",
+      });
+      if (!ya) return;
+    }
+
     setProsesId(id);
     setError("");
-    setPesan("");
     try {
       const hasil = await api.ubahStatusAkun(id, !aktif);
       const perubahan = api.penggunaDari(hasil);
@@ -360,34 +490,33 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
             : item,
         ),
       );
-      setPesan(
+      sukses(
         `${akun.email || "Akun"} berhasil ${aktif ? "dinonaktifkan" : "diaktifkan"}.`,
       );
     } catch (e) {
-      setError(e.message || "Gagal mengubah status akun.");
+      const pesan = e.message || "Gagal mengubah status akun.";
+      setError(pesan);
+      gagal(pesan);
     } finally {
       setProsesId(null);
     }
   };
 
-  const hapusAkun = async (akun) => {
-    const id = idDari(akun);
+  const hapusAkun = async () => {
+    const id = idDari(akunDihapus);
     if (id == null || prosesId !== null) return;
-    if (
-      !window.confirm(`Hapus akun "${akun.email || "ini"}"? Tindakan ini tidak dapat dibatalkan.`)
-    ) {
-      return;
-    }
 
     setProsesId(id);
     setError("");
-    setPesan("");
     try {
       await api.hapusAkun(id);
-      setPesan("Akun berhasil dihapus.");
+      sukses("Akun berhasil dihapus.");
+      setAkunDihapus(null);
       await muat();
     } catch (e) {
-      setError(e.message || "Gagal menghapus akun.");
+      const pesan = e.message || "Gagal menghapus akun.";
+      setError(pesan);
+      gagal(pesan);
     } finally {
       setProsesId(null);
     }
@@ -428,11 +557,6 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
       {error && (
         <p className="login-error" role="alert">
           {error} <button type="button" className="link" onClick={muat}>Coba lagi</button>
-        </p>
-      )}
-      {pesan && (
-        <p className="profil-pesan" role="status">
-          {pesan}
         </p>
       )}
 
@@ -499,7 +623,10 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
                     className="link bahaya-teks"
                     disabled={prosesId !== null || diri}
                     title={diri ? "Akun sendiri tidak dapat dihapus" : undefined}
-                    onClick={() => hapusAkun(akun)}
+                    onClick={() => {
+                      setError("");
+                      setAkunDihapus(akun);
+                    }}
                   >
                     Hapus
                   </button>
@@ -515,6 +642,18 @@ export default function HalamanAkun({ emailSaatIni = "", onKembali }) {
           akun={idDari(formAkun) != null ? formAkun : null}
           onSimpan={simpanAkun}
           onBatal={() => setFormAkun(null)}
+        />
+      )}
+
+      {akunDihapus && (
+        <ModalHapusAkun
+          akun={akunDihapus}
+          loading={prosesId === idDari(akunDihapus)}
+          error={error}
+          onBatal={() => {
+            if (prosesId === null) setAkunDihapus(null);
+          }}
+          onHapus={hapusAkun}
         />
       )}
     </section>

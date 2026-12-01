@@ -55,42 +55,47 @@ export default function App() {
   const lokasiAktif =
     db.lokasi.find((l) => l.id === idLokasiDipilih) ?? db.lokasi[0] ?? null;
 
-  const { meteran, ruangLokasi, perangkatPerRuang, totalDaya, totalDayaMin, totalDayaMaks } =
-    useMemo(() => {
-      const kosong = {
-        meteran: null,
-        ruangLokasi: [],
-        perangkatPerRuang: {},
-        totalDaya: 0,
-        totalDayaMin: 0,
-        totalDayaMaks: 0,
-      };
-      if (!lokasiAktif) return kosong;
-      const totalMin = (p) =>
-        Number(p.total_min ?? Number(p.jumlah ?? 1) * Number(p.daya_min ?? p.daya ?? 0)) || 0;
-      const totalMaks = (p) =>
-        Number(p.total_max ?? Number(p.jumlah ?? 1) * Number(p.daya_max ?? p.daya ?? 0)) || 0;
-      const ruangLokasi = db.ruang.filter((r) => r.id_lokasi === lokasiAktif.id);
-      const perangkatPerRuang = {};
-      let totalDaya = 0;
-      let totalDayaMin = 0;
-      let totalDayaMaks = 0;
-      for (const r of ruangLokasi) {
-        const daftar = db.perangkat.filter((p) => p.id_ruang === r.id);
-        perangkatPerRuang[r.id] = daftar;
-        totalDaya += daftar.reduce((jml, p) => jml + Number(p.total_daya ?? 0), 0);
-        totalDayaMin += daftar.reduce((jml, p) => jml + totalMin(p), 0);
-        totalDayaMaks += daftar.reduce((jml, p) => jml + totalMaks(p), 0);
+  const {
+    meteran,
+    ruangLokasi,
+    perangkatPerRuang,
+    totalDaya,
+    jumlahPerangkat,
+    totalUnit,
+  } = useMemo(() => {
+    const kosong = {
+      meteran: null,
+      ruangLokasi: [],
+      perangkatPerRuang: {},
+      totalDaya: 0,
+      jumlahPerangkat: 0,
+      totalUnit: 0,
+    };
+    if (!lokasiAktif) return kosong;
+    const ruangLokasi = db.ruang.filter((r) => r.id_lokasi === lokasiAktif.id);
+    const perangkatPerRuang = {};
+    let totalDaya = 0;
+    let jumlahPerangkat = 0;
+    let totalUnit = 0;
+    for (const r of ruangLokasi) {
+      const daftar = db.perangkat.filter((p) => p.id_ruang === r.id);
+      perangkatPerRuang[r.id] = daftar;
+      jumlahPerangkat += daftar.length;
+      for (const p of daftar) {
+        const qty = Number(p.jumlah ?? 1) || 1;
+        totalUnit += qty;
+        totalDaya += Number(p.total_daya ?? qty * Number(p.daya ?? 0)) || 0;
       }
-      return {
-        meteran: db.meteran.find((m) => m.id_lokasi === lokasiAktif.id) ?? null,
-        ruangLokasi,
-        perangkatPerRuang,
-        totalDaya,
-        totalDayaMin,
-        totalDayaMaks,
-      };
-    }, [db.ruang, db.perangkat, db.meteran, lokasiAktif]);
+    }
+    return {
+      meteran: db.meteran.find((m) => m.id_lokasi === lokasiAktif.id) ?? null,
+      ruangLokasi,
+      perangkatPerRuang,
+      totalDaya,
+      jumlahPerangkat,
+      totalUnit,
+    };
+  }, [db.ruang, db.perangkat, db.meteran, lokasiAktif]);
 
   const daftarPerangkat = useMemo(
     () =>
@@ -115,8 +120,8 @@ export default function App() {
         jumlah: perangkat.jumlah,
         uom: perangkat.uom,
         daya: Number(hasil.avgPower.toFixed(1)),
-        daya_min: Number(hasil.minPower.toFixed(1)),
-        daya_max: Number(hasil.maxPower.toFixed(1)),
+        daya_min: Number((hasil.minPower ?? hasil.avgPower).toFixed(1)),
+        daya_max: Number((hasil.maxPower ?? hasil.avgPower).toFixed(1)),
       });
     },
     [db],
@@ -544,8 +549,8 @@ export default function App() {
                   <RingkasanBeban
                     meteran={meteran}
                     totalDaya={totalDaya}
-                    totalDayaMin={totalDayaMin}
-                    totalDayaMaks={totalDayaMaks}
+                    jumlahPerangkat={jumlahPerangkat}
+                    totalUnit={totalUnit}
                     onUbahBatas={(batas) => db.ubahBatasDaya(meteran.id, batas)}
                   />
                   <PetaLokasi lokasi={lokasiAktif} />
@@ -578,7 +583,6 @@ export default function App() {
                         ruang={r}
                         perangkat={perangkatPerRuang[r.id]}
                         totalSemua={totalDaya}
-                        totalSemuaMaks={totalDayaMaks}
                         onTambahPerangkat={db.tambahPerangkat}
                         onUbahPerangkat={db.ubahPerangkat}
                         onHapusPerangkat={db.hapusPerangkat}
@@ -601,7 +605,7 @@ export default function App() {
               onSimpan={simpanHasilIoT}
               onJumlahRekam={setJumlahRekam}
               onStatusRekam={setStatusRekam}
-              totalDayaInventaris={totalDayaMaks || totalDaya}
+              totalDayaInventaris={totalDaya}
               meteranAktif={meteran}
             />
           </div>

@@ -33,32 +33,90 @@ function gambarKurvaHalus(ctx, pts) {
   }
 }
 
-function hitungTitik(seri, w, h, padX, padY, fase = 0, hidup = false) {
+function arraySama(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function deteksiGeser(prevRaw, nextRaw) {
+  if (prevRaw.length < 2 || prevRaw.length !== nextRaw.length) return false;
+  for (let i = 0; i < prevRaw.length - 1; i++) {
+    if (prevRaw[i + 1] !== nextRaw[i]) return false;
+  }
+  return true;
+}
+
+function sinkronBuffer(anim, keyAnim, keyRaw, target, faktor = 0.14) {
+  if (!target.length) {
+    anim[keyAnim] = [];
+    anim[keyRaw] = [];
+    return [];
+  }
+
+  const prev = anim[keyAnim];
+  const prevRaw = anim[keyRaw];
+
+  if (!arraySama(prevRaw, target)) {
+    if (prev.length === target.length && deteksiGeser(prevRaw, target)) {
+      // Buffer penuh & bergeser 1 langkah: geser smooth dari kiri + tambah titik baru dari nilai terakhir
+      anim[keyAnim] = [...prev.slice(1), prev[prev.length - 1]];
+      if (keyAnim === "utama") anim.slide = 1;
+    } else if (target.length === prev.length + 1 && prev.length > 0) {
+      // Bertambah 1 sampel baru: mulai dari titik sebelumnya agar transisi naik/turun mulus
+      anim[keyAnim] = [...prev, prev[prev.length - 1]];
+      if (keyAnim === "utama") anim.slide = 0.6;
+    } else if (prev.length !== target.length) {
+      anim[keyAnim] = [...target];
+    }
+    anim[keyRaw] = [...target];
+  }
+
+  const cur = anim[keyAnim];
+  for (let i = 0; i < target.length; i++) {
+    cur[i] += (target[i] - cur[i]) * faktor;
+  }
+  return cur;
+}
+
+function hitungTitik(seri, w, h, padX, padY, yRange, slideRatio = 0) {
   const bersih = seri.map((n) => sebagaiAngka(n)).filter((n) => n !== null);
-  if (!bersih.length) return { pts: [], min: 0, maks: 0, nilai: [] };
+  if (!bersih.length) return { pts: [], min: 0, maks: 0 };
   const min = Math.min(...bersih);
   const maks = Math.max(...bersih);
   const span = maks - min || Math.max(1, Math.abs(maks) * 0.12);
-  const minPad = min - span * 0.08;
-  const maksPad = maks + span * 0.08;
+  const targetMin = min - span * 0.08;
+  const targetMaks = maks + span * 0.08;
+
+  if (yRange) {
+    if (yRange.min === null || yRange.maks === null) {
+      yRange.min = targetMin;
+      yRange.maks = targetMaks;
+    } else {
+      yRange.min += (targetMin - yRange.min) * 0.12;
+      yRange.maks += (targetMaks - yRange.maks) * 0.12;
+    }
+  }
+
+  const minPad = yRange ? yRange.min : targetMin;
+  const maksPad = yRange ? yRange.maks : targetMaks;
   const rentang = maksPad - minPad || 1;
   const usableW = Math.max(10, w - padX * 2);
   const usableH = Math.max(10, h - padY * 2);
 
-  // Jika baru ada 1 titik, perluas menjadi kurva lembut agar tetap mengalir
   const data = bersih.length === 1 ? [bersih[0], bersih[0]] : bersih;
+  const stepX = usableW / Math.max(1, data.length - 1);
+  const offsetX = slideRatio * stepX * 0.45;
+
   const pts = data.map((v, i) => {
     const t = i / (data.length - 1);
-    const ripple = hidup
-      ? Math.sin(fase * 2.4 + t * 9.5) * Math.min(2.2, usableH * 0.015)
-      : 0;
-    return {
-      x: padX + t * usableW,
-      y: padY + usableH - ((v - minPad) / rentang) * usableH + ripple,
-      v,
-    };
+    const x = Math.max(padX, Math.min(padX + usableW, padX + t * usableW + offsetX));
+    const y = padY + usableH - ((v - minPad) / rentang) * usableH;
+    return { x, y, v };
   });
-  return { pts, min, maks, nilai: data };
+  return { pts, min, maks };
 }
 
 export default function GrafikDaya({
@@ -80,8 +138,17 @@ export default function GrafikDaya({
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const hoverRef = useRef(null);
-  const animRef = useRef({ utama: [], sekunder: [], fase: 0 });
   const renderFnRef = useRef(null);
+  const animRef = useRef({
+    utama: [],
+    rawUtama: [],
+    sekunder: [],
+    rawSekunder: [],
+    yUtama: { min: null, maks: null },
+    ySek: { min: null, maks: null },
+    slide: 0,
+    fase: 0,
+  });
   const propsRef = useRef({});
   const [hoverInfo, setHoverInfo] = useState(null);
 
@@ -109,28 +176,29 @@ export default function GrafikDaya({
     let rafId = 0;
     let width = wrap.clientWidth || 600;
     let height = tinggi;
-    let renderFn = null;
 
     const resize = () => {
-      width = wrap.clientWidth || 600;
-      height = wrap.clientHeight || tinggi;
+      const nextW = wrap.clientWidth || 600;
+      const nextH = wrap.clientHeight || tinggi;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      if (renderFn && !propsRef.current.live) renderFn();
+      const targetPixelW = Math.round(nextW * dpr);
+      const targetPixelH = Math.round(nextH * dpr);
+      width = nextW;
+      height = nextH;
+      if (canvas.width !== targetPixelW || canvas.height !== targetPixelH) {
+        canvas.width = targetPixelW;
+        canvas.height = targetPixelH;
+        canvas.style.width = `${nextW}px`;
+        canvas.style.height = `${nextH}px`;
+      }
+      if (renderFnRef.current && !propsRef.current.live) {
+        renderFnRef.current();
+      }
     };
     resize();
 
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
-
-    const smoothArray = (prev, target, faktor = 0.16) => {
-      if (!target.length) return [];
-      if (prev.length !== target.length) return [...target];
-      return target.map((val, idx) => prev[idx] + (val - prev[idx]) * faktor);
-    };
 
     const render = () => {
       const p = propsRef.current;
@@ -147,16 +215,17 @@ export default function GrafikDaya({
         ? "rgba(15, 23, 42, 0.06)"
         : "rgba(148, 163, 184, 0.08)";
       const axisColor = isLight
-        ? "rgba(15, 23, 42, 0.12)"
-        : "rgba(56, 189, 248, 0.16)";
+        ? "rgba(15, 23, 42, 0.14)"
+        : "rgba(56, 189, 248, 0.2)";
       const textColor = isLight
         ? "rgba(51, 65, 85, 0.72)"
         : "rgba(148, 163, 184, 0.76)";
 
       const padX = 14;
       const padY = 18;
-      animRef.current.fase += 0.032;
-      const fase = animRef.current.fase;
+      animRef.current.fase += 0.022;
+      animRef.current.slide *= 0.84;
+      if (animRef.current.slide < 0.005) animRef.current.slide = 0;
 
       // Grid presisi osiloskop
       ctx.save();
@@ -189,25 +258,27 @@ export default function GrafikDaya({
         .map((n) => sebagaiAngka(n))
         .filter((n) => n !== null);
 
-      animRef.current.utama = smoothArray(animRef.current.utama, targetUtama, 0.18);
-      animRef.current.sekunder = smoothArray(animRef.current.sekunder, targetSek, 0.18);
+      const utama = p.live
+        ? sinkronBuffer(animRef.current, "utama", "rawUtama", targetUtama, 0.15)
+        : targetUtama;
+      const sek = p.live
+        ? sinkronBuffer(animRef.current, "sekunder", "rawSekunder", targetSek, 0.15)
+        : targetSek;
 
-      const utama = animRef.current.utama;
-      const sek = animRef.current.sekunder;
-
-      // Jika belum ada sampel, gambar gelombang standby harmonik yang hidup (bukan layar mati)
+      // Jika belum ada sampel, gambar gelombang standby harmonik yang mengalir tenang
       if (!utama.length) {
         if (p.live) {
           const pts = [];
-          const count = 48;
+          const count = 56;
+          const fase = animRef.current.fase;
           for (let i = 0; i <= count; i++) {
             const t = i / count;
             const x = padX + t * (width - padX * 2);
             const env = Math.sin(t * Math.PI);
             const y =
               height * 0.54 +
-              Math.sin(t * 10 - fase * 1.35) * 9 * env +
-              Math.sin(t * 21 - fase * 2.1) * 3.5 * env;
+              Math.sin(t * 9 - fase) * 8 * env +
+              Math.sin(t * 17 - fase * 1.4) * 3 * env;
             pts.push({ x, y });
           }
           ctx.save();
@@ -222,17 +293,35 @@ export default function GrafikDaya({
         return;
       }
 
-      const utamaData = hitungTitik(utama, width, height, padX, padY, fase, p.live);
+      const utamaData = hitungTitik(
+        utama,
+        width,
+        height,
+        padX,
+        padY,
+        p.live ? animRef.current.yUtama : null,
+        p.live ? animRef.current.slide : 0,
+      );
       const sekData = sek.length
-        ? hitungTitik(sek, width, height, padX, padY, fase + 1.1, p.live)
+        ? hitungTitik(
+            sek,
+            width,
+            height,
+            padX,
+            padY,
+            p.live ? animRef.current.ySek : null,
+            p.live ? animRef.current.slide : 0,
+          )
         : null;
 
-      // Garis batas Min & Max pada layar
+      // Label Min & Peak yang stabil (diambil dari target agar angka presisi)
+      const peakAsli = Math.max(...targetUtama);
+      const minAsli = Math.min(...targetUtama);
       ctx.save();
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.fillStyle = textColor;
-      ctx.fillText(`PEAK ${utamaData.maks.toFixed(p.desimal)} ${p.satuan}`, padX, 13);
-      ctx.fillText(`MIN ${utamaData.min.toFixed(p.desimal)} ${p.satuan}`, padX, height - 6);
+      ctx.fillText(`PEAK ${peakAsli.toFixed(p.desimal)} ${p.satuan}`, padX, 13);
+      ctx.fillText(`MIN ${minAsli.toFixed(p.desimal)} ${p.satuan}`, padX, height - 6);
       ctx.restore();
 
       // Gambar gelombang sekunder (jika dual-channel)
@@ -244,7 +333,7 @@ export default function GrafikDaya({
         ctx.lineWidth = 2;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.shadowColor = hexRgba(p.warnaSekunder, 0.55);
+        ctx.shadowColor = hexRgba(p.warnaSekunder, 0.5);
         ctx.shadowBlur = 10;
         ctx.stroke();
         ctx.restore();
@@ -253,7 +342,7 @@ export default function GrafikDaya({
       // Area gradient utama
       if (utamaData.pts.length >= 2) {
         const grad = ctx.createLinearGradient(0, padY, 0, height);
-        grad.addColorStop(0, hexRgba(p.warna, isLight ? 0.28 : 0.34));
+        grad.addColorStop(0, hexRgba(p.warna, isLight ? 0.26 : 0.32));
         grad.addColorStop(0.65, hexRgba(p.warna, 0.08));
         grad.addColorStop(1, hexRgba(p.warna, 0));
 
@@ -269,11 +358,11 @@ export default function GrafikDaya({
         ctx.fill();
         ctx.restore();
 
-        // Glow luar
+        // Glow luar lembut
         ctx.save();
         ctx.beginPath();
         gambarKurvaHalus(ctx, utamaData.pts);
-        ctx.strokeStyle = hexRgba(p.warna, 0.28);
+        ctx.strokeStyle = hexRgba(p.warna, 0.24);
         ctx.lineWidth = 6;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
@@ -288,23 +377,22 @@ export default function GrafikDaya({
         ctx.lineWidth = 2.4;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.shadowColor = hexRgba(p.warna, 0.7);
-        ctx.shadowBlur = 12;
+        ctx.shadowColor = hexRgba(p.warna, 0.65);
+        ctx.shadowBlur = 10;
         ctx.stroke();
         ctx.restore();
 
-        // Pulse tracer di ujung kurva
-        const pulse = 4 + Math.sin(fase * 2.5) * 2.5;
+        // Titik ujung stabil (tidak berkedip/blink)
         ctx.save();
         ctx.beginPath();
-        ctx.arc(last.x, last.y, pulse + 3, 0, Math.PI * 2);
+        ctx.arc(last.x, last.y, 7, 0, Math.PI * 2);
         ctx.fillStyle = hexRgba(p.warna, 0.22);
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+        ctx.arc(last.x, last.y, 3.8, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.strokeStyle = p.warna;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2;
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -342,7 +430,6 @@ export default function GrafikDaya({
         rafId = requestAnimationFrame(render);
       }
     };
-    renderFn = render;
     renderFnRef.current = render;
 
     rafId = requestAnimationFrame(render);
@@ -352,7 +439,14 @@ export default function GrafikDaya({
       ro.disconnect();
       renderFnRef.current = null;
     };
-  }, [tinggi, nilai, sekunder, warna, warnaSekunder, live, terang]);
+  }, [tinggi, live]);
+
+  // Untuk mode statis (modal detail), render ulang saat data/kanal/tema berubah
+  useEffect(() => {
+    if (!live) {
+      renderFnRef.current?.();
+    }
+  }, [live, nilai, sekunder, warna, warnaSekunder, terang]);
 
   const handleMove = (e) => {
     const wrap = wrapRef.current;

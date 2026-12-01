@@ -200,3 +200,105 @@ export function eksporCsv(daftar) {
   tautan.click();
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Mengambil nilai arus rata-rata suatu rekaman (fallback ke titik tengah min-max pada record lama).
+ */
+export function arusRataRekam(r) {
+  const avg = sebagaiAngka(r?.avgCurrent);
+  if (avg !== null) return avg;
+  const min = sebagaiAngka(r?.minCurrent) ?? 0;
+  const max = sebagaiAngka(r?.maxCurrent) ?? 0;
+  return (min + max) / 2;
+}
+
+/**
+ * Mengelompokkan dan mengakumulasikan rekaman per nama perangkat lalu menghitung rata-rata saja.
+ */
+export function akumulasiPerangkat(daftar = []) {
+  const grup = new Map();
+  for (const r of daftar) {
+    const namaAsli = String(r?.deviceName || "Perangkat").trim() || "Perangkat";
+    const kunci = namaAsli.toLowerCase();
+    const bobot = Math.max(1, sebagaiAngka(r?.sampleCount) ?? 1);
+    const daya = sebagaiAngka(r?.avgPower) ?? 0;
+    const arus = arusRataRekam(r);
+    const teg = sebagaiAngka(r?.avgVoltage) ?? 0;
+    const pf = sebagaiAngka(r?.avgPf) ?? 0;
+    const durasi = Math.max(0, sebagaiAngka(r?.durationSec) ?? 0);
+    const seri = Array.isArray(r?.powerSeries) ? r.powerSeries : [];
+
+    if (!grup.has(kunci)) {
+      grup.set(kunci, {
+        id: `acc-${kunci}`,
+        deviceName: namaAsli,
+        totalSesi: 0,
+        totalSampel: 0,
+        totalBobot: 0,
+        totalDurasi: 0,
+        sumPower: 0,
+        sumCurrent: 0,
+        sumVoltage: 0,
+        sumPf: 0,
+        lastRecordedAt: r?.recordedAt || "",
+        powerSeries: [],
+      });
+    }
+    const item = grup.get(kunci);
+    item.totalSesi += 1;
+    item.totalSampel += Math.max(0, sebagaiAngka(r?.sampleCount) ?? 0);
+    item.totalBobot += bobot;
+    item.totalDurasi += durasi;
+    item.sumPower += daya * bobot;
+    item.sumCurrent += arus * bobot;
+    item.sumVoltage += teg * bobot;
+    item.sumPf += pf * bobot;
+    if (r?.recordedAt && (!item.lastRecordedAt || r.recordedAt > item.lastRecordedAt)) {
+      item.lastRecordedAt = r.recordedAt;
+    }
+    if (seri.length) {
+      item.powerSeries = [...item.powerSeries, ...seri].slice(-MAKS_GRAFIK);
+    }
+  }
+
+  return Array.from(grup.values()).map((g) => ({
+    id: g.id,
+    deviceName: g.deviceName,
+    totalSesi: g.totalSesi,
+    sampleCount: g.totalSampel,
+    durationSec: g.totalDurasi,
+    avgPower: g.sumPower / g.totalBobot,
+    avgCurrent: g.sumCurrent / g.totalBobot,
+    avgVoltage: g.sumVoltage / g.totalBobot,
+    avgPf: g.sumPf / g.totalBobot,
+    lastRecordedAt: g.lastRecordedAt,
+    powerSeries: g.powerSeries,
+  }));
+}
+
+/**
+ * Mengakumulasikan beberapa perangkat/rekaman terpilih dan menghitung rata-ratanya.
+ */
+export function akumulasiPilihan(items = []) {
+  if (!items.length) return null;
+  let totalPower = 0;
+  let totalCurrent = 0;
+  let sumVoltage = 0;
+  let sumPf = 0;
+  for (const item of items) {
+    totalPower += sebagaiAngka(item?.avgPower) ?? 0;
+    totalCurrent += arusRataRekam(item);
+    sumVoltage += sebagaiAngka(item?.avgVoltage) ?? 0;
+    sumPf += sebagaiAngka(item?.avgPf) ?? 0;
+  }
+  const n = items.length;
+  return {
+    count: n,
+    totalPower,
+    totalCurrent,
+    avgPowerPerItem: totalPower / n,
+    avgCurrentPerItem: totalCurrent / n,
+    avgVoltage: sumVoltage / n,
+    avgPf: sumPf / n,
+  };
+}

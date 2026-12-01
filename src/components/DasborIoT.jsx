@@ -5,9 +5,12 @@ import { konfirmasi } from "../lib/notifikasi.js";
 import {
   DURASI_REKAM,
   MAKS_GRAFIK,
+  akumulasiPerangkat,
+  akumulasiPilihan,
   ambilSampel,
   ambilTarif,
   angkaTeks,
+  arusRataRekam,
   buatRekam,
   eksporCsv,
   hitungMundur,
@@ -136,6 +139,9 @@ export default function DasborIoT({
   const [kanal, setKanal] = useState("dual"); // "dual" | "power" | "current" | "voltage"
   const [kanalDetail, setKanalDetail] = useState("power");
   const [rekaman, setRekaman] = useState(muatRekam);
+  const [modeArsip, setModeArsip] = useState("akumulasi"); // "akumulasi" | "sesi"
+  const [dipilihIds, setDipilihIds] = useState([]);
+  const [syncMap, setSyncMap] = useState({});
   const [cari, setCari] = useState("");
   const [tarif, setTarif] = useState(ambilTarif);
   const [alert, setAlert] = useState(null);
@@ -285,20 +291,54 @@ export default function DasborIoT({
     [rekaman, cari],
   );
 
+  const daftarAkumulasi = useMemo(
+    () => akumulasiPerangkat(daftarTampil),
+    [daftarTampil],
+  );
+
   const ringkasanArsip = useMemo(() => {
-    if (!rekaman.length) return { total: 0, maksWatt: 0, rataArus: 0 };
-    const maksWatt = Math.max(...rekaman.map((r) => sebagaiAngka(r.maxPower) ?? 0));
-    const rataArus =
-      rekaman.reduce((acc, r) => acc + (sebagaiAngka(r.avgCurrent ?? r.maxCurrent) ?? 0), 0) /
-      rekaman.length;
-    return { total: rekaman.length, maksWatt, rataArus };
+    const semua = akumulasiPerangkat(rekaman);
+    if (!semua.length) {
+      return { totalSesi: 0, totalPerangkat: 0, akumulasiDaya: 0, rataDaya: 0, rataArus: 0 };
+    }
+    const akumulasiDaya = semua.reduce((acc, d) => acc + d.avgPower, 0);
+    const rataDaya = akumulasiDaya / semua.length;
+    const rataArus = semua.reduce((acc, d) => acc + d.avgCurrent, 0) / semua.length;
+    return {
+      totalSesi: rekaman.length,
+      totalPerangkat: semua.length,
+      akumulasiDaya,
+      rataDaya,
+      rataArus,
+    };
   }, [rekaman]);
+
+  const daftarAktifArsip = modeArsip === "akumulasi" ? daftarAkumulasi : daftarTampil;
+
+  const ringkasanDipilih = useMemo(() => {
+    const setId = new Set(dipilihIds);
+    const dipilih = daftarAktifArsip.filter((item) => setId.has(item.id));
+    return akumulasiPilihan(dipilih);
+  }, [daftarAktifArsip, dipilihIds]);
+
+  const togglePilih = (id) => {
+    setDipilihIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const gantiModeArsip = (mode) => {
+    setModeArsip(mode);
+    setDipilihIds([]);
+  };
 
   const detail = rekaman.find((r) => r.id === detailId) ?? null;
 
   // Sumber seri untuk osiloskop utama (saat rekam gunakan sampel sesi; saat idle gunakan liveBuffer)
-  const seriAktif =
-    sesi.tahap === "merekam" ? sesi.sampel.slice(-MAKS_GRAFIK) : liveBuffer;
+  const seriAktif = useMemo(
+    () => (sesi.tahap === "merekam" ? sesi.sampel.slice(-MAKS_GRAFIK) : liveBuffer),
+    [sesi.tahap, sesi.sampel, liveBuffer],
+  );
 
   const oscConfig = useMemo(() => {
     const pSeries = seriAktif.map((s) => s.power);
@@ -864,19 +904,30 @@ export default function DasborIoT({
         ) : (
           /* ARCHIVE / LOG REKAMAN TAB */
           <div className="log-shell">
-            <div className="log-kpis">
+            <div className="log-kpis log-kpis-4">
               <div className="log-kpi">
-                <span>Total Rekaman</span>
-                <strong>{ringkasanArsip.total}</strong>
-              </div>
-              <div className="log-kpi">
-                <span>Puncak Daya Tertinggi</span>
-                <strong style={{ color: "var(--cyan)" }}>
-                  {ringkasanArsip.maksWatt.toFixed(1)} W
+                <span>Perangkat Terakumulasi</span>
+                <strong>
+                  {ringkasanArsip.totalPerangkat}{" "}
+                  <small style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
+                    ({ringkasanArsip.totalSesi} sesi)
+                  </small>
                 </strong>
               </div>
               <div className="log-kpi">
-                <span>Rata-rata Arus</span>
+                <span>Akumulasi Daya Rata-rata</span>
+                <strong style={{ color: "var(--cyan)" }}>
+                  {ringkasanArsip.akumulasiDaya.toFixed(1)} W
+                </strong>
+              </div>
+              <div className="log-kpi">
+                <span>Rata-rata Daya / Perangkat</span>
+                <strong style={{ color: "var(--accent)" }}>
+                  {ringkasanArsip.rataDaya.toFixed(1)} W
+                </strong>
+              </div>
+              <div className="log-kpi">
+                <span>Rata-rata Arus / Perangkat</span>
                 <strong style={{ color: "var(--green)" }}>
                   {ringkasanArsip.rataArus.toFixed(2)} A
                 </strong>
@@ -891,11 +942,39 @@ export default function DasborIoT({
                   </svg>
                 </span>
                 <div>
-                  <h2>Arsip Rekaman Telemetri</h2>
-                  <p className="kecil">{daftarTampil.length} sesi tersimpan</p>
+                  <h2>
+                    {modeArsip === "akumulasi"
+                      ? "Akumulasi Perangkat (Rata-rata)"
+                      : "Arsip Rekaman Telemetri"}
+                  </h2>
+                  <p className="kecil">
+                    {modeArsip === "akumulasi"
+                      ? `${daftarAkumulasi.length} perangkat terakumulasi`
+                      : `${daftarTampil.length} sesi tersimpan`}
+                  </p>
                 </div>
               </div>
               <div className="mon-record-aksi">
+                <div className="hud-channels" role="tablist" aria-label="Mode Tampilan Record">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={modeArsip === "akumulasi"}
+                    className={modeArsip === "akumulasi" ? "aktif" : ""}
+                    onClick={() => gantiModeArsip("akumulasi")}
+                  >
+                    Akumulasi Perangkat
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={modeArsip === "sesi"}
+                    className={modeArsip === "sesi" ? "aktif" : ""}
+                    onClick={() => gantiModeArsip("sesi")}
+                  >
+                    Semua Sesi
+                  </button>
+                </div>
                 <div className="mon-cari-wrap">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="7" />
@@ -910,6 +989,21 @@ export default function DasborIoT({
                     aria-label="Cari alat"
                   />
                 </div>
+                {daftarAktifArsip.length > 0 && (
+                  <button
+                    type="button"
+                    className="mon-tombol-pinggir"
+                    onClick={() =>
+                      setDipilihIds(
+                        dipilihIds.length === daftarAktifArsip.length
+                          ? []
+                          : daftarAktifArsip.map((item) => item.id),
+                      )
+                    }
+                  >
+                    {dipilihIds.length === daftarAktifArsip.length ? "Batal Pilih" : "Pilih Semua"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mon-tombol-pinggir"
@@ -921,96 +1015,254 @@ export default function DasborIoT({
               </div>
             </div>
 
-            {!daftarTampil.length ? (
+            {ringkasanDipilih && (
+              <section className="acc-summary-panel" aria-label="Akumulasi Perangkat Terpilih">
+                <div className="acc-summary-head">
+                  <div>
+                    <span className="hud-cap-eyebrow">AKUMULASI PERANGKAT TERPILIH (RATA-RATA)</span>
+                    <h3>{ringkasanDipilih.count} perangkat/sesi digabungkan</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="mon-tombol-pinggir"
+                    onClick={() => setDipilihIds([])}
+                  >
+                    Bersihkan Pilihan
+                  </button>
+                </div>
+                <div className="acc-summary-grid">
+                  <div>
+                    <span>Akumulasi Total Daya</span>
+                    <strong style={{ color: "var(--cyan)" }}>
+                      {ringkasanDipilih.totalPower.toFixed(1)} W
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Rata-rata Daya / Item</span>
+                    <strong>{ringkasanDipilih.avgPowerPerItem.toFixed(1)} W</strong>
+                  </div>
+                  <div>
+                    <span>Akumulasi Total Arus</span>
+                    <strong style={{ color: "var(--green)" }}>
+                      {ringkasanDipilih.totalCurrent.toFixed(2)} A
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Rata-rata Arus / Item</span>
+                    <strong>{ringkasanDipilih.avgCurrentPerItem.toFixed(2)} A</strong>
+                  </div>
+                  <div>
+                    <span>Rata-rata Tegangan &amp; PF</span>
+                    <strong>
+                      {ringkasanDipilih.avgVoltage.toFixed(1)} V · {ringkasanDipilih.avgPf.toFixed(2)} PF
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Est. Biaya Gabungan</span>
+                    <strong style={{ color: "var(--accent)" }}>
+                      Rp{" "}
+                      {Math.round(
+                        (ringkasanDipilih.totalPower / 1000) * (Number(tarif) || 0),
+                      ).toLocaleString("id-ID")}
+                      /jam
+                    </strong>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {!daftarAktifArsip.length ? (
               <div className="mon-record-list">
                 <p className="mon-kosong">
                   {rekaman.length === 0 ? "Belum ada data rekaman." : "Alat tidak ditemukan."}
                 </p>
               </div>
-            ) : (
+            ) : modeArsip === "akumulasi" ? (
               <div className="log-cards">
-                {daftarTampil.map((rec) => (
-                  <article className="log-card" key={rec.id}>
-                    <div className="log-card-top">
-                      <div className="log-card-id">
-                        <span className="mon-record-ikon" aria-hidden="true">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
-                          </svg>
-                        </span>
+                {daftarAkumulasi.map((acc) => {
+                  const terpilih = dipilihIds.includes(acc.id);
+                  const targetId = syncMap[acc.id] ?? "";
+                  return (
+                    <article className={`log-card${terpilih ? " terpilih" : ""}`} key={acc.id}>
+                      <div className="log-card-top">
+                        <div className="log-card-id">
+                          <label className="acc-check" aria-label={`Pilih ${acc.deviceName}`}>
+                            <input
+                              type="checkbox"
+                              checked={terpilih}
+                              onChange={() => togglePilih(acc.id)}
+                            />
+                          </label>
+                          <div>
+                            <h3>{acc.deviceName}</h3>
+                            <p>
+                              {acc.totalSesi} sesi · {acc.durationSec}s · {acc.sampleCount} sampel
+                            </p>
+                          </div>
+                        </div>
+                        <SparklineHalus series={acc.powerSeries} />
+                      </div>
+
+                      <div className="log-card-metrics">
                         <div>
-                          <h3>{rec.deviceName}</h3>
-                          <p>{tanggalTeks(rec.recordedAt)} · {rec.durationSec}s · {rec.sampleCount} sampel</p>
+                          <span>Rata-rata Daya</span>
+                          <strong style={{ color: "var(--cyan)" }}>
+                            {angkaTeks(acc.avgPower, 1)} W
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Rata-rata Arus</span>
+                          <strong style={{ color: "var(--green)" }}>
+                            {angkaTeks(acc.avgCurrent, 2)} A
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Rata-rata Tegangan</span>
+                          <strong>{angkaTeks(acc.avgVoltage, 1)} V</strong>
+                        </div>
+                        <div>
+                          <span>Rata-rata PF</span>
+                          <strong>{angkaTeks(acc.avgPf, 2)}</strong>
                         </div>
                       </div>
-                      <SparklineHalus series={rec.powerSeries} />
-                    </div>
 
-                    <div className="log-card-metrics">
-                      <div>
-                        <span>Daya (Min–Max)</span>
-                        <strong style={{ color: "var(--cyan)" }}>
-                          {teksRentang(rec.minPower, rec.maxPower, "W", 1)}
-                        </strong>
+                      {daftarPerangkat.length > 0 && onSimpan && (
+                        <div className="acc-sync-row">
+                          <select
+                            aria-label={`Pilih perangkat inventaris untuk ${acc.deviceName}`}
+                            value={targetId}
+                            onChange={(e) =>
+                              setSyncMap((prev) => ({ ...prev, [acc.id]: e.target.value }))
+                            }
+                          >
+                            <option value="">Tautkan ke inventaris...</option>
+                            {daftarPerangkat.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nama}{p.ruang ? ` · ${p.ruang}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="mon-tombol-pinggir"
+                            disabled={!targetId}
+                            onClick={async () => {
+                              try {
+                                await onSimpan(targetId, {
+                                  avgPower: acc.avgPower,
+                                  minPower: acc.avgPower,
+                                  maxPower: acc.avgPower,
+                                });
+                                setAlert({
+                                  pesan: `Rata-rata daya "${acc.deviceName}" (${acc.avgPower.toFixed(1)} W) tersimpan ke perangkat.`,
+                                  jenis: "warning",
+                                });
+                              } catch {
+                                setAlert({
+                                  pesan: "Gagal memperbarui daya perangkat di backend.",
+                                  jenis: "warning",
+                                });
+                              }
+                            }}
+                          >
+                            Simpan Rata-rata
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="log-cards">
+                {daftarTampil.map((rec) => {
+                  const terpilih = dipilihIds.includes(rec.id);
+                  return (
+                    <article className={`log-card${terpilih ? " terpilih" : ""}`} key={rec.id}>
+                      <div className="log-card-top">
+                        <div className="log-card-id">
+                          <label className="acc-check" aria-label={`Pilih ${rec.deviceName}`}>
+                            <input
+                              type="checkbox"
+                              checked={terpilih}
+                              onChange={() => togglePilih(rec.id)}
+                            />
+                          </label>
+                          <div>
+                            <h3>{rec.deviceName}</h3>
+                            <p>{tanggalTeks(rec.recordedAt)} · {rec.durationSec}s · {rec.sampleCount} sampel</p>
+                          </div>
+                        </div>
+                        <SparklineHalus series={rec.powerSeries} />
                       </div>
-                      <div>
-                        <span>Arus (Min–Max)</span>
-                        <strong style={{ color: "var(--green)" }}>
-                          {teksRentang(rec.minCurrent, rec.maxCurrent, "A", 2)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>Tegangan</span>
-                        <strong>{angkaTeks(rec.avgVoltage)} V</strong>
-                      </div>
-                      <div>
-                        <span>PF</span>
-                        <strong>{angkaTeks(rec.avgPf, 2)}</strong>
-                      </div>
-                    </div>
 
-                    <div className="log-card-actions">
-                      <button
-                        type="button"
-                        className="mon-tombol-pinggir"
-                        onClick={() => {
-                          setDetailId(rec.id);
-                          setKanalDetail("power");
-                          setModal("detail");
-                        }}
-                      >
-                        Analisis Gelombang
-                      </button>
-                      <button
-                        type="button"
-                        className="mon-tombol-pinggir"
-                        onClick={() => {
-                          setEditId(rec.id);
-                          setEditNama(rec.deviceName);
-                          setModal("edit");
-                        }}
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        className="mon-tombol-pinggir bahaya"
-                        onClick={async () => {
-                          const ya = await konfirmasi({
-                            judul: `Hapus record "${rec.deviceName}"?`,
-                            labelYa: "Ya, hapus",
-                          });
-                          if (!ya) return;
-                          const baru = rekamanRef.current.filter((item) => item.id !== rec.id);
-                          simpanRekam(baru);
-                          setRekaman(baru);
-                        }}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                      <div className="log-card-metrics">
+                        <div>
+                          <span>Rata-rata Daya</span>
+                          <strong style={{ color: "var(--cyan)" }}>
+                            {angkaTeks(rec.avgPower, 1)} W
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Rata-rata Arus</span>
+                          <strong style={{ color: "var(--green)" }}>
+                            {angkaTeks(arusRataRekam(rec), 2)} A
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Tegangan</span>
+                          <strong>{angkaTeks(rec.avgVoltage)} V</strong>
+                        </div>
+                        <div>
+                          <span>PF</span>
+                          <strong>{angkaTeks(rec.avgPf, 2)}</strong>
+                        </div>
+                      </div>
+
+                      <div className="log-card-actions">
+                        <button
+                          type="button"
+                          className="mon-tombol-pinggir"
+                          onClick={() => {
+                            setDetailId(rec.id);
+                            setKanalDetail("power");
+                            setModal("detail");
+                          }}
+                        >
+                          Analisis Gelombang
+                        </button>
+                        <button
+                          type="button"
+                          className="mon-tombol-pinggir"
+                          onClick={() => {
+                            setEditId(rec.id);
+                            setEditNama(rec.deviceName);
+                            setModal("edit");
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          className="mon-tombol-pinggir bahaya"
+                          onClick={async () => {
+                            const ya = await konfirmasi({
+                              judul: `Hapus record "${rec.deviceName}"?`,
+                              labelYa: "Ya, hapus",
+                            });
+                            if (!ya) return;
+                            const baru = rekamanRef.current.filter((item) => item.id !== rec.id);
+                            simpanRekam(baru);
+                            setRekaman(baru);
+                            setDipilihIds((prev) => prev.filter((item) => item !== rec.id));
+                          }}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>

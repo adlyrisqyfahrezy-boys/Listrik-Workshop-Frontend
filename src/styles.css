@@ -427,7 +427,6 @@ button.link.bahaya-teks:hover:not(:disabled) {
   font-family: var(--mono);
   font-size: 0.58rem;
   font-weight: 800;
-  animation: denyut 1.2s ease-in-out infinite;
 }
 
 .os-hw-pod {
@@ -713,7 +712,7 @@ button.link.bahaya-teks:hover:not(:disabled) {
   height: 7px;
   border-radius: 50%;
   background: var(--green);
-  animation: denyut 1s ease-in-out infinite;
+  box-shadow: 0 0 8px var(--green);
 }
 
 .os-grid-pulse {
@@ -741,7 +740,6 @@ button.link.bahaya-teks:hover:not(:disabled) {
 .os-pulse-dot.on {
   background: var(--cyan);
   box-shadow: 0 0 10px var(--cyan);
-  animation: denyut 1.6s ease-in-out infinite;
 }
 
 .os-mobile-actions {
@@ -1136,7 +1134,6 @@ button.link.bahaya-teks:hover:not(:disabled) {
 .hud-status-pill.live i {
   background: var(--cyan);
   box-shadow: 0 0 8px var(--cyan);
-  animation: denyut 1.4s ease-in-out infinite;
 }
 
 .hud-status-pill.rec {
@@ -1148,7 +1145,6 @@ button.link.bahaya-teks:hover:not(:disabled) {
 .hud-status-pill.rec i {
   background: var(--green);
   box-shadow: 0 0 10px var(--green);
-  animation: denyut 1s ease-in-out infinite;
 }
 
 .hud-readout-inline {
@@ -1555,7 +1551,7 @@ button.link.bahaya-teks:hover:not(:disabled) {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  animation: denyut 1s ease-in-out infinite;
+  box-shadow: 0 0 8px var(--green);
 }
 
 .hud-rt-stats {
@@ -1782,6 +1778,10 @@ button.link.bahaya-teks:hover:not(:disabled) {
   gap: 14px;
 }
 
+.log-kpis.log-kpis-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .log-kpi {
   padding: 16px 18px;
   border: 1px solid var(--line);
@@ -1887,6 +1887,92 @@ button.link.bahaya-teks:hover:not(:disabled) {
 .log-card:hover {
   border-color: var(--cyan);
   transform: translateY(-2px);
+}
+
+.log-card.terpilih {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.35), var(--shadow-sm);
+}
+
+.acc-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+
+.acc-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.acc-summary-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid rgba(34, 211, 238, 0.36);
+  border-radius: 18px;
+  background:
+    radial-gradient(360px 180px at 95% 0%, rgba(34, 211, 238, 0.14), transparent 70%),
+    linear-gradient(160deg, var(--surface), var(--surface-2));
+  box-shadow: var(--shadow-sm);
+}
+
+.acc-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.acc-summary-head h3 {
+  font-size: 1.04rem;
+}
+
+.acc-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.acc-summary-grid > div {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.acc-summary-grid span {
+  display: block;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+}
+
+.acc-summary-grid strong {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 0.96rem;
+}
+
+.acc-sync-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.acc-sync-row select {
+  padding: 8px 10px;
+  font-size: 0.78rem;
 }
 
 .log-card-top {
@@ -2116,6 +2202,18 @@ button.link.bahaya-teks:hover:not(:disabled) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 16px;
+}
+
+.statistik.statistik-empat {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.statistik-sub {
+  display: block;
+  margin-top: 3px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.64rem;
 }
 
 .statistik > div {
@@ -3233,11 +3331,15 @@ tfoot td {
   }
   .hud-gauges-grid,
   .log-kpis,
+  .log-kpis.log-kpis-4,
+  .acc-summary-grid,
+  .acc-sync-row,
   .log-cards,
   .mon-detail-grid,
   .mon-detail-watt,
   .mon-detail-parameter,
   .statistik,
+  .statistik.statistik-empat,
   .dua-kolom,
   .grid-os-toolbar {
     grid-template-columns: 1fr;

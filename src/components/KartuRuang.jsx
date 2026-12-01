@@ -8,7 +8,6 @@ export default function KartuRuang({
   ruang,
   perangkat,
   totalSemua,
-  totalSemuaMaks,
   onTambahPerangkat,
   onUbahPerangkat,
   onHapusPerangkat,
@@ -18,16 +17,12 @@ export default function KartuRuang({
   const [menyimpan, setMenyimpan] = useState(false);
   const [errorSimpan, setErrorSimpan] = useState("");
 
-  const totalMin = (p) =>
-    Number(p.total_min ?? Number(p.jumlah ?? 1) * Number(p.daya_min ?? p.daya ?? 0)) || 0;
-  const totalMaks = (p) =>
-    Number(p.total_max ?? Number(p.jumlah ?? 1) * Number(p.daya_max ?? p.daya ?? 0)) || 0;
-  const totalRuangMin = perangkat.reduce((jml, p) => jml + totalMin(p), 0);
-  const totalRuangMaks = perangkat.reduce((jml, p) => jml + totalMaks(p), 0);
-  const porsi =
-    (totalSemuaMaks ?? totalSemua) > 0
-      ? (totalRuangMaks / (totalSemuaMaks ?? totalSemua)) * 100
-      : 0;
+  const totalBaris = (p) =>
+    Number(p.total_daya ?? Number(p.jumlah ?? 1) * Number(p.daya ?? 0)) || 0;
+  const totalRuang = perangkat.reduce((jml, p) => jml + totalBaris(p), 0);
+  const totalUnitRuang = perangkat.reduce((jml, p) => jml + (Number(p.jumlah ?? 1) || 1), 0);
+  const rataPerangkatRuang = perangkat.length > 0 ? totalRuang / perangkat.length : 0;
+  const porsi = totalSemua > 0 ? (totalRuang / totalSemua) * 100 : 0;
 
   useEffect(() => {
     if (!sedangUbah) return;
@@ -111,9 +106,8 @@ export default function KartuRuang({
               <tr>
                 <th>Perangkat</th>
                 <th className="angka">Jumlah</th>
-                <th className="angka">Daya/unit (min–maks)</th>
-                <th className="angka">Minimum</th>
-                <th className="angka">Maksimum</th>
+                <th className="angka">Daya Rata-rata / Unit</th>
+                <th className="angka">Akumulasi Rata-rata</th>
                 <th />
               </tr>
             </thead>
@@ -124,11 +118,8 @@ export default function KartuRuang({
                   <td className="angka">
                     {p.jumlah} {p.uom}
                   </td>
-                  <td className="angka kecil rentang-daya-teks">
-                    {`${formatWatt(p.daya_min ?? p.daya)} – ${formatWatt(p.daya_max ?? p.daya)}`}
-                  </td>
-                  <td className="angka">{formatWatt(totalMin(p))}</td>
-                  <td className="angka">{formatWatt(totalMaks(p))}</td>
+                  <td className="angka">{formatWatt(Math.round(Number(p.daya ?? 0)))}</td>
+                  <td className="angka">{formatWatt(Math.round(totalBaris(p)))}</td>
                   <td className="aksi">
                     <div className="aksi-perangkat">
                       <button
@@ -153,10 +144,9 @@ export default function KartuRuang({
             <tfoot>
               <tr>
                 <td colSpan={3}>
-                  Total ruangan ({formatPersen(porsi)} dari seluruh beban maksimum)
+                  Akumulasi ruangan ({totalUnitRuang} unit · Rata-rata {formatWatt(Math.round(rataPerangkatRuang))}/perangkat · {formatPersen(porsi)} beban)
                 </td>
-                <td className="angka">{formatWatt(totalRuangMin)}</td>
-                <td className="angka">{formatWatt(totalRuangMaks)}</td>
+                <td className="angka">{formatWatt(Math.round(totalRuang))}</td>
                 <td />
               </tr>
             </tfoot>

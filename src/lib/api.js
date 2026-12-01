@@ -1,11 +1,23 @@
-const BASIS = import.meta.env.DEV
-  ? "/api"
-  : (
-      import.meta.env.VITE_BACKEND_URL ||
-      import.meta.env.VITE_API_BASE_URL ||
-      import.meta.env.VITE_API_URL ||
-      "/api"
-    ).replace(/\/+$/, "");
+const PORTA_BACKEND = 8000;
+
+function asalBackend() {
+  const dariEnv = (
+    import.meta.env.VITE_BACKEND_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    ""
+  )
+    .replace(/\/+$/, "")
+    .replace(/\/api$/, "");
+
+  if (dariEnv) return dariEnv;
+
+  const host = typeof window === "undefined" ? "" : window.location?.hostname;
+  if (!host) return "";
+  return `http://${host}:${PORTA_BACKEND}`;
+}
+
+const ASAL_BACKEND = asalBackend();
+const BASIS = import.meta.env.DEV ? "/api" : `${ASAL_BACKEND}/api`;
 
 const JALUR = {
   lokasi: "/lokasi",
@@ -89,11 +101,11 @@ async function minta(path, options = {}) {
   } catch (err) {
     if (err?.name === "AbortError") {
       throw new Error(
-        "Server backend tidak merespons (timeout 20 detik). Pastikan server berjalan dan dapat diakses dari jaringan ini.",
+        `Server backend tidak merespons di ${ASAL_BACKEND} (timeout 20 detik). Pastikan server berjalan dan port ${PORTA_BACKEND} terbuka.`,
       );
     }
     throw new Error(
-      "Tidak dapat terhubung ke server backend. Pastikan server berjalan dan dapat diakses dari jaringan ini.",
+      `Tidak dapat terhubung ke server backend di ${ASAL_BACKEND}. Pastikan server berjalan dan port ${PORTA_BACKEND} terbuka.`,
     );
   } finally {
     clearTimeout(batasWaktu);
